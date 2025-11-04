@@ -26,6 +26,7 @@ from modules import pinterestfinder
 from modules import twitterfinder
 from modules import vkontaktefinder
 from modules import weibofinder
+from modules import jinritoutiaofinder
 
 assert sys.version_info >= (3,), "Only Python 3 is currently supported."
 
@@ -65,6 +66,10 @@ global pinterest_username
 global pinterest_password
 pinterest_username = ""
 pinterest_password = ""
+global jinritoutiao_username
+global jinritoutiao_password
+jinritoutiao_username = ""
+jinritoutiao_password = ""
 
 global showbrowser
 
@@ -94,6 +99,8 @@ class Person(object):
     doubanimage = ""
     pinterest = ""
     pinterestimage = ""
+    jinritoutiao = ""
+    jinritoutiaoimage = ""
 
     def __init__(self, first_name, last_name, full_name, person_image):
         self.first_name = first_name
@@ -113,6 +120,88 @@ class PotentialPerson(object):
         self.image_link = image_link
 
 
+def fill_jinritoutiao(peoplelist):
+    JinritoutiaofinderObject = jinritoutiaofinder.Jinritoutiaofinder(showbrowser)
+    JinritoutiaofinderObject.doLogin(jinritoutiao_username, jinritoutiao_password)
+    if args.waitafterlogin:
+        input("Press Enter to continue after verifying you are logged in...")
+
+    count = 1
+    ammount = len(peoplelist)
+    for person in peoplelist:
+        if args.vv == True or args.debug == True:
+            print("Jinritoutiao Check %i/%i : %s" % (count, ammount, person.full_name))
+        else:
+            sys.stdout.write(
+                "\rJinritoutiao Check %i/%i : %s                                " % (count, ammount, person.full_name))
+            sys.stdout.flush()
+        count = count + 1
+
+        if person.person_image:
+            try:
+                target_image = face_recognition.load_image_file(person.person_image)
+                target_encoding = face_recognition.face_encodings(target_image)[0]
+                profilelist = JinritoutiaofinderObject.getJinritoutiaoProfiles(person.first_name, person.last_name)
+                if args.debug == True:
+                    print(profilelist)
+            except:
+                continue
+        else:
+            continue
+
+        early_break = False
+        updatedlist = []
+        for profilelink, profilepic, distance in profilelist:
+            try:
+                os.remove("potential_target_image.jpg")
+            except:
+                pass
+            if early_break:
+                break
+            image_link = profilepic
+
+            cookies = JinritoutiaofinderObject.getCookies()
+            if image_link:
+                try:
+                    headers = {
+                        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_6) AppleWebKit/602.2.14 (KHTML, like Gecko) Version/10.0.1 Safari/602.2.14'}
+                    response = requests.get(image_link, cookies=cookies, headers=headers, stream=True)
+                    with open('potential_target_image.jpg', 'wb') as out_file:
+                        response.raw.decode_content = True
+                        shutil.copyfileobj(response.raw, out_file)
+                    del response
+                    potential_target_image = face_recognition.load_image_file("potential_target_image.jpg")
+                    try:
+                        potential_target_encoding = face_recognition.face_encodings(potential_target_image)[0]
+                    except:
+                        continue
+                    results = face_recognition.face_distance([target_encoding], potential_target_encoding)
+                    for result in results:
+                        if args.mode == "fast":
+                            if result < threshold:
+                                person.jinritoutiao = encoding.smart_str(profilelink, encoding='ascii', errors='ignore')
+                                person.jinritoutiaoimage = encoding.smart_str(image_link, encoding='ascii', errors='ignore')
+                                if args.vv == True:
+                                    print("\tMatch found: " + person.full_name)
+                                    print("\tJinritoutiao: " + person.jinritoutiao)
+                                early_break = True
+                                break
+                        else:
+                            updatedlist.append([result, profilelink, image_link])
+                except:
+                    continue
+
+        if not args.mode == "fast":
+            if len(updatedlist) > 0:
+                updatedlist.sort()
+                if updatedlist[0][0] < threshold:
+                    person.jinritoutiao = encoding.smart_str(updatedlist[0][1], encoding='ascii', errors='ignore')
+                    person.jinritoutiaoimage = encoding.smart_str(updatedlist[0][2], encoding='ascii', errors='ignore')
+                    if args.vv == True:
+                        print("\tMatch found: " + person.full_name)
+                        print("\tJinritoutiao: " + person.jinritoutiao)
+
+    JinritoutiaofinderObject.kill()
 def fill_facebook(peoplelist):
     FacebookfinderObject = facebookfinder.Facebookfinder(showbrowser)
     FacebookfinderObject.doLogin(facebook_username, facebook_password)
@@ -1420,6 +1509,13 @@ for person in peoplelist:
                 doubanwritestring = '"%s","%s","%s","%s","%s","%s"\n' % (
                 person.first_name, person.last_name, person.full_name, email, person.douban, person.doubanimage)
                 filewriterdouban.write(doubanwritestring)
+    if args.a == True or args.tt == True or args.format == "socialmapper":
+        writestring = writestring + '"%s",' % (person.jinritoutiao)
+        if person.jinritoutiao != "" and args.email is not None:
+            if email != "Error":
+                jinritoutiaowritestring = '"%s","%s","%s","%s","%s","%s"\n' % (
+                person.first_name, person.last_name, person.full_name, email, person.jinritoutiao, person.jinritoutiaoimage)
+                filewriterjinritoutiao.write(jinritoutiaowritestring)
 
     writestring = writestring[:-1]
     filewriter.write(writestring)
@@ -1444,6 +1540,8 @@ for person in peoplelist:
         terminalstring = terminalstring + "\tWeibo: " + person.weibo + "\n"
     if person.douban != "":
         terminalstring = terminalstring + "\tDouban: " + person.douban + "\n"
+    if person.jinritoutiao != "":
+        terminalstring = terminalstring + "\tJinritoutiao: " + person.jinritoutiao + "\n"
     if terminalstring != "":
         print(person.full_name + "\n" + terminalstring)
 
@@ -1491,6 +1589,11 @@ except:
 try:
     if filewriterdouban:
         filewriterdouban.close()
+except:
+    pass
+try:
+    if filewriterjinritoutiao:
+        filewriterjinritoutiao.close()
 except:
     pass
 
@@ -1633,10 +1736,10 @@ css = """<meta charset="utf-8" />
 </style>
 """
 foot = "</table></center>"
-header = """<center><table id=\"employees\">
+header = """<center><table id="employees">
             <tr>
-                <th rowspan=\"2\">Photo</th>
-                <th rowspan=\"2\">Name</th>
+                <th rowspan="2">Photo</th>
+                <th rowspan="2">Name</th>
                 <th>LinkedIn</th>
                 <th>Facebook</th>
                 <th>Twitter</th>
@@ -1647,6 +1750,7 @@ header = """<center><table id=\"employees\">
                 <th>VKontakte</th>
                 <th>Weibo</th>
                 <th>Douban</th>
+                <th>Jinritoutiao</th>
             </tr>
              """
 filewriter.write(css)
@@ -1671,13 +1775,15 @@ for person in peoplelist:
            "<td class=\"hasTooltipcenterright\"><a href=\"%s\"><img src=\"%s\" onerror=\"this.style.display=\'none\'\" width=auto height=auto style=\"max-width:100px; max-height:100px;\"><span>VKontakte:<br>%s</span></a></td>" \
            "<td class=\"hasTooltipright\"><a href=\"%s\"><img src=\"%s\" onerror=\"this.style.display=\'none\'\" width=auto height=auto style=\"max-width:100px; max-height:100px;\"><span>Weibo:<br>%s</span></a></td>" \
            "<td class=\"hasTooltipfarright\"><a href=\"%s\"><img src=\"%s\" onerror=\"this.style.display=\'none\'\" width=auto height=auto style=\"max-width:100px; max-height:100px;\"><span>Douban:<br>%s</span></a></td>" \
+           "<td class=\"hasTooltipfarright\"><a href=\"%s\"><img src=\"%s\" onerror=\"this.style.display=\'none\'\" width=auto height=auto style=\"max-width:100px; max-height:100px;\"><span>Jinritoutiao:<br>%s</span></a></td>" \
            "</tr>" \
            "</tbody>" % (
            local_image_link, local_image_link, person.full_name, person.linkedin, person.linkedinimage,
            person.linkedin, person.facebook, person.facebookcdnimage, person.facebook, person.twitter,
            person.twitterimage, person.twitter, person.instagram, person.instagramimage, person.instagram,
            person.pinterest, person.pinterestimage, person.pinterest, person.vk, person.vkimage, person.vk,
-           person.weibo, person.weiboimage, person.weibo, person.douban, person.doubanimage, person.douban)
+           person.weibo, person.weiboimage, person.weibo, person.douban, person.doubanimage, person.douban,
+           person.jinritoutiao, person.jinritoutiaoimage, person.jinritoutiao)
     filewriter.write(body)
 
 filewriter.write(foot)
